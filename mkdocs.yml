@@ -1,6 +1,8 @@
 site_name: Vigilant Engine Documentation
 site_description: Documentation for the Vigilant Engine ESP-IDF framework
 site_dir: site
+repo_name: GitHub
+repo_url: https://github.com/bears-space/vigilant-engine
 
 nav:
   - Home: index.md
@@ -16,7 +18,6 @@ nav:
   - Troubleshooting: troubleshooting.md
   - Reference:
       - Partition Table: partitions.md
-      - Flash Helper: flash-helper.md
 
 markdown_extensions:
   - admonition
@@ -27,4 +28,13 @@ plugins:
   - search
   - mermaid2
 
-theme: readthedocs
+hooks:
+  - docs/mkdocs_hooks.py
+
+watch:
+  - docs/mkdocs_hooks.py
+  - docs/overrides/
+
+theme:
+  name: readthedocs
+  custom_dir: docs/overrides

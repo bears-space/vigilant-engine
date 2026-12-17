@@ -15,22 +15,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Extract ruff version from .pre-commit-config.yaml
-        id: get-version
+      - name: Check Ruff imports and formatting
         run: |
-          version=$(grep -A 2 'repo: https://github.com/astral-sh/ruff-pre-commit' .pre-commit-config.yaml | grep 'rev:' | sed 's/.*rev: v\?//')
-          echo "version=${version}" >> $GITHUB_OUTPUT
-
-      - name: Check Ruff Linting
-        uses: astral-sh/ruff-action@v3
-        with:
-          version: ${{ steps.get-version.outputs.version }}
-          args: "check --select I"
-
-      - name: Check Ruff Formatting
-        uses: astral-sh/ruff-action@v3
-        with:
-          version: ${{ steps.get-version.outputs.version }}
-          args: "format --check --diff"
+          .github/ci/run.sh <<'CI'
+          version=$(grep -A 2 'repo: https://github.com/astral-sh/ruff-pre-commit' .pre-commit-config.yaml |
+            sed -n 's/.*rev: v\?//p')
+          test -n "$version"
+          uvx "ruff@$version" check --select I .
+          uvx "ruff@$version" format --check --diff .
+          CI

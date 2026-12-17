@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "soc/soc_caps.h"
 #include "status_led.h"
 
 static const char* TAG_OTA = "ota_http";
@@ -19,13 +20,14 @@ extern const unsigned char update_html_end[] asm(
 #define OTA_RECV_BUF_SIZE 1024
 
 static esp_err_t reboot_factory_handler(httpd_req_t* req) {
+#if defined(SOC_WIFI_SUPPORTED) && SOC_WIFI_SUPPORTED
     const esp_partition_t* factory = esp_partition_find_first(
         ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
 
     if (!factory) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                             "No factory partition");
-        status_led_set_state(STATUS_STATE_ERROR);
+        status_led_set_state(ESP_LOG_ERROR);
         return ESP_FAIL;
     }
 
@@ -35,6 +37,11 @@ static esp_err_t reboot_factory_handler(httpd_req_t* req) {
     ESP_ERROR_CHECK(esp_ota_set_boot_partition(factory));
     esp_restart();
     return ESP_OK;
+#else
+    return httpd_resp_send_err(
+        req, HTTPD_501_METHOD_NOT_IMPLEMENTED,
+        "Recovery mode is unavailable: Wi-Fi is not supported");
+#endif
 }
 
 static esp_err_t dashboard_get_handler(httpd_req_t* req) {
@@ -70,7 +77,7 @@ esp_err_t ota_http_register_handlers(httpd_handle_t server) {
     } else {
         ESP_LOGE(TAG_OTA, "Failed to register Reboot Factory GET handler (%s)",
                  esp_err_to_name(err));
-        status_led_set_state(STATUS_STATE_INFO);
+        status_led_set_state(ESP_LOG_INFO);
         return err;
     }
 
@@ -82,7 +89,7 @@ esp_err_t ota_http_register_handlers(httpd_handle_t server) {
         ESP_LOGE(TAG_OTA,
                  "Failed to register Vigilant Dashboard GET handler (%s)",
                  esp_err_to_name(err));
-        status_led_set_state(STATUS_STATE_INFO);
+        status_led_set_state(ESP_LOG_INFO);
         return err;
     }
 
