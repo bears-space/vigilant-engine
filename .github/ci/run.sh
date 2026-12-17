@@ -3,7 +3,18 @@
 set -euo pipefail
 
 if (( $# == 0 )); then
-  set -- ghcr.io/astral-sh/uv:python3.13-bookworm
+  version_file="$GITHUB_WORKSPACE/.python-version"
+  if [[ ! -s "$version_file" ]]; then
+    echo ".python-version file is missing or empty in the repository root" >&2
+    exit 1
+  fi
+  python_version=$(<"$version_file")
+  if [[ ! "$python_version" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]; then
+    echo "Expected a Python version like X.Y or X.Y.Z in .python-version" >&2
+    exit 1
+  fi
+  # Image tags use major.minor. Let uv honor an optional patch pin too.
+  set -- -e "UV_PYTHON=$python_version" "ghcr.io/astral-sh/uv:python${BASH_REMATCH[1]}-bookworm"
 fi
 
 # Keep the checkout read-only. Each container owns its build tree, HOME and caches.

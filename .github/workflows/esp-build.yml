@@ -2,9 +2,9 @@ name: Frontend and Firmware CI
 
 on:
   push:
-    branches:
-      - "**"
+    branches: [ main ]
   pull_request:
+    branches: [ main ]
 
 permissions:
   contents: read
@@ -59,13 +59,6 @@ jobs:
           retention-days: 1
 
   firmware:
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (
-        github.event_name == 'pull_request' &&
-        github.base_ref == 'main' &&
-        github.event.pull_request.head.repo.full_name == github.repository
-      )
     needs: frontend
     runs-on: [self-hosted, linux, x64, docker]
     timeout-minutes: 45
