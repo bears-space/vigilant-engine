@@ -15,17 +15,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
-
-      - name: Install dependencies
-        run: |
-          [ -s .python-version ] || { echo ".python-version file is missing or empty in the repository root" >&2; exit 1; }
-          PYTHON_VERSION="$(cat .python-version)"
-          uv python install "${PYTHON_VERSION}"
-          uv sync --dev --python "${PYTHON_VERSION}"
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Run pre-commit
-        run: uv run pre-commit run --all-files
+        run: |
+          .github/ci/run.sh <<'CI'
+          uv run pre-commit run --all-files
+          CI

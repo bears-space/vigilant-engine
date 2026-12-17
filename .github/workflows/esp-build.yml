@@ -2,82 +2,94 @@ name: Frontend and Firmware CI
 
 on:
   push:
-    branches:
-      - "**"
+    branches: [ main ]
   pull_request:
+    branches: [ main ]
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_IMAGE: node:22-bookworm-slim
+  IDF_IMAGE: espressif/idf:v6.0
+
 jobs:
   frontend:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, docker]
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/checkout@v6
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: vigilant-engine-frontend/package-lock.json
+          persist-credentials: false
 
-      - name: Install frontend dependencies
-        working-directory: vigilant-engine-frontend
-        run: npm ci
-
-      - name: Build frontend assets
-        working-directory: vigilant-engine-frontend
+      - name: Build frontend in isolated container
+        id: build
+        shell: bash
         run: |
+          set -euo pipefail
+          output=$(mktemp -d "${RUNNER_TEMP}/frontend.XXXXXXXX")
+          echo "path=$output" >> "$GITHUB_OUTPUT"
+          .github/ci/run.sh -e GITHUB_SHA -v "$output:/output" "$NODE_IMAGE" <<'CI'
+          cd vigilant-engine-frontend
+          npm ci --no-audit --no-fund
           npm run build:vigilant
           npm run build:recovery
-
-      - name: Collect frontend artifacts
-        run: |
-          mkdir -p .ci-artifacts/frontend
-          cp build/static/vigilant/vigilant.html .ci-artifacts/frontend/vigilant.html
-          cp build/static/recovery/index.html .ci-artifacts/frontend/recovery.html
+          cd ..
+          test -s build/static/vigilant/vigilant.html
+          test -s build/static/recovery/index.html
+          cp build/static/vigilant/vigilant.html /output/vigilant.html
+          cp build/static/recovery/index.html /output/recovery.html
+          CI
 
       - name: Upload frontend artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-static
-          path: .ci-artifacts/frontend
+          path: ${{ steps.build.outputs.path }}
           if-no-files-found: error
+          retention-days: 1
 
   firmware:
-    runs-on: [self-hosted]
     needs: frontend
+    runs-on: [self-hosted, linux, x64, docker]
+    timeout-minutes: 45
     strategy:
       matrix:
         idf_target: [esp32s3, esp32p4, esp32c6]
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && github.base_ref == 'main')
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Download frontend artifacts
-        uses: actions/download-artifact@v4
+        id: frontend
+        uses: actions/download-artifact@v8
         with:
           name: frontend-static
-          path: .ci-artifacts/frontend
+          path: ${{ runner.temp }}/frontend-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.idf_target }}
 
-      - name: Install ESP-IDF
-        uses: espressif/install-esp-idf-action@v1
-        with:
-          version: v6.0
-
-      - name: Build firmware
+      - name: Build firmware in isolated ESP-IDF container
         env:
           IDF_TARGET: ${{ matrix.idf_target }}
+          FRONTEND_DIR: ${{ steps.frontend.outputs.download-path }}
         run: |
+          .github/ci/run.sh -e IDF_TARGET -v "$FRONTEND_DIR:/frontend:ro" "$IDF_IMAGE" <<'CI'
+          test -s /frontend/vigilant.html
+          test -s /frontend/recovery.html
           idf.py \
             -DVE_BUILD_WEB=OFF \
-            -DVE_VIGILANT_HTML="${GITHUB_WORKSPACE}/.ci-artifacts/frontend/vigilant.html" \
-            -DVE_RECOVERY_HTML="${GITHUB_WORKSPACE}/.ci-artifacts/frontend/recovery.html" \
+            -DVE_VIGILANT_HTML=/frontend/vigilant.html \
+            -DVE_RECOVERY_HTML=/frontend/recovery.html \
             build
+          CI
